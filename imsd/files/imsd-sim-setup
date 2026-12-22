@@ -1,0 +1,41 @@
+#!/bin/sh
+# imsd-sim-setup: fills in what imsd needs from the SIM that is in the modem, then enables imsd.
+#   imsd-sim-setup <pcscf> [<pcscf> ...]     first time: the operator's P-CSCF address(es)
+#   imsd-sim-setup                           again (new SIM): keeps the P-CSCF addresses already set
+# The identity of a USIM-only card (no ISIM) is derived as TS 23.003 says: impi and the temporary public identity from
+# the IMSI, the home domain from MCC and MNC. The network then names the real public identity (the phone number) in
+# P-Associated-URI of the first registration; the helper picks it up and restarts imsd with it. Nothing of this is
+# kept in the image: it all lives in /etc/config/imsd on the device.
+kv() { sed -n "s/^$1 *: *//p"; }
+for a in "$@"; do uci -q del_list imsd.modem.pcscf="$a"; uci add_list imsd.modem.pcscf="$a"; done
+[ -n "$(uci -q get imsd.modem.pcscf)" ] || { echo "give the P-CSCF address of the operator: imsd-sim-setup <address> [<address>]" >&2; exit 1; }
+
+i=$(mmcli -m any -K 2>/dev/null | kv modem.generic.sim)
+[ -n "$i" ] || { echo "no SIM in the modem yet" >&2; exit 1; }
+imsi=$(mmcli -i "$i" -K | kv sim.properties.imsi)
+op=$(mmcli -i "$i" -K | kv sim.properties.operator-code)
+[ -n "$imsi" ] && [ -n "$op" ] || { echo "cannot read the IMSI or the operator code" >&2; exit 1; }
+mcc=$(echo "$op" | cut -c1-3); mnc=$(echo "$op" | cut -c4-)
+mnc3=$(printf '%03d' "$mnc")
+dom="ims.mnc$mnc3.mcc$mcc.3gppnetwork.org"
+uci set imsd.modem.domain="$dom"
+uci set imsd.modem.impi="$imsi@$dom"
+uci set imsd.modem.impu="sip:$imsi@$dom"
+uci set imsd.modem.aka_aid='A0000000871002'
+uci set imsd.general.enabled=1
+uci commit imsd
+/etc/init.d/imsd restart >/dev/null 2>&1
+
+# the real public identity: the first P-Associated-URI the network returns
+n=0
+while [ $n -lt 40 ]; do
+	sleep 3; n=$((n+1))
+	pau=$(logread | grep 'imsd\[' | grep -o 'P-Associated-URI sip:[^ ,]*' | tail -n1 | cut -d' ' -f2)
+	[ -n "$pau" ] && break
+done
+if [ -n "$pau" ] && [ "$pau" != "$(uci -q get imsd.modem.impu)" ]; then
+	uci set imsd.modem.impu="$pau"; uci commit imsd
+	/etc/init.d/imsd restart >/dev/null 2>&1
+	echo "public identity set from the network (P-Associated-URI)"
+fi
+echo "imsd enabled for domain $dom"

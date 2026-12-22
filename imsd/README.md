@@ -107,9 +107,35 @@ rewrites the file when it quits. The delivery notifications it still sends (`mes
 Messages typed on a phone take the `[ufi-sms-out]` context of the generated dialplan, which passes only digits and `+`
 of the number on to imsd.
 
+## Incoming calls fall back to 3G
+
+Outgoing calls, SMS in both directions and registration go through IMS over LTE. **An incoming call does not**:
+the network pages the stick with a circuit-switched call, the modem drops from LTE to 3G (CSFB) and the call is
+answered there by `ufi-voice` (session `cs`). While it lasts there is no LTE and no mobile data; both come back
+when the call ends. The display says so (`3G` on the call screen, the VoLTE badge goes out).
+
+Why: the modem only offers IMS to the network when its own IMS stack is up. Here that stack does not start (the
+modem asks the AP for an IMS data session that the original firmware never gets, `qmicli --imsa-get-ims-registration-status`
+says `not-registered`, the voice service `unavailable`). imsd registers on the AP side instead, which the modem
+has no way of learning about: QMI has no "IMS is registered" call. The modem therefore keeps advertising voice
+over CS, and the network delivers the call that way. In the logs: ModemManager shows the call arriving while
+the access technology is `umts`, imsd sees no INVITE.
+
+What would change it: getting the modem's own IMS stack to register (the earlier attempts to do so with the
+modem-side IMS data service ended in modem crashes, which is why the stack stays off). Until then this is a known
+limit, not a configuration mistake.
+
+## Setting up a SIM
+
+`imsd-sim-setup <P-CSCF> [<P-CSCF> ...]` derives the identity from the SIM in the modem (impi, domain, AID),
+enables imsd, waits for the first registration and writes the public identity the network returns (see
+"Identity on a USIM-only SIM"). The P-CSCF address is the operator's and is not part of the package; run it
+again without arguments after changing the SIM. The helper `imsd-bearer` keeps the IPv4 `ims` bearer on `wwan1`
+and only looks at the modem's own bearers.
+
 ## Not verified yet
 
-Incoming VoLTE calls, audio quality in
+Audio quality in
 both directions on a real handset, and behaviour with the operator's other cells. Modem firmware from other boards
 does not boot here (`rflte_msm.c: Unable to get rx rsb data`): the RF calibration in `modemst`/`fsg` belongs to the
 original image.

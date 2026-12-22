@@ -7,9 +7,12 @@ log() { logger -t imsd-bearer "$*"; }
 kv() { sed -n "s/^$1 *: *//p"; }
 [ -n "$IF" ] || { log "imsd.modem.external_ifname is not set, nothing to do"; exit 0; }
 
+# Only the modem's real bearers (modem.generic.bearers.value[N]). The "initial EPS bearer" that ModemManager also lists
+# (modem.3gpp.eps.initial-bearer.*) carries the same APN but is not usable: touching it makes a loop of creating and
+# deleting.
 find_bearer() {
 	local b
-	for b in $(mmcli -m any -K 2>/dev/null | grep -o '/org/freedesktop/ModemManager1/Bearer/[0-9]*'); do
+	for b in $(mmcli -m any -K 2>/dev/null | sed -n 's/^modem\.generic\.bearers\.value\[[0-9]*\] *: *//p' | grep -o '/org/freedesktop/ModemManager1/Bearer/[0-9]*'); do
 		[ "$(mmcli -b "$b" -K 2>/dev/null | kv bearer.properties.apn)" = "$APN" ] && { echo "$b"; return; }
 	done
 }

@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=imsd
 PKG_VERSION:=0.1
-PKG_RELEASE:=21
+PKG_RELEASE:=22
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=NOTICE src/media/g722/LICENSE
@@ -148,6 +148,7 @@ define Package/imsd/install
 	$(INSTALL_CONF) ./files/imsd.config $(1)/etc/config/imsd
 	$(INSTALL_DATA) ./files/imsd.keep $(1)/lib/upgrade/keep.d/imsd
 	$(INSTALL_BIN) ./files/imsd-bearer $(1)/usr/sbin/imsd-bearer
+	$(INSTALL_BIN) ./files/imsd-sim-setup $(1)/usr/sbin/imsd-sim-setup
 	$(INSTALL_BIN) ./files/imsd-bearer.init $(1)/etc/init.d/imsd-bearer
 endef
 
