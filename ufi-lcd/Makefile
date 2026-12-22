@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ufi-lcd
 PKG_VERSION:=1.1.0
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 PKG_LICENSE:=MIT
 PKG_LICENSE_FILES:=src/LICENSE.kstick-router
@@ -23,7 +23,6 @@ define Package/ufi-lcd
   TITLE:=LCD dashboards, call screen and SMS pop-ups for UFI sticks
   URL:=https://github.com/naeternitas/openwrt-ufi-feed
   DEPENDS:=@aarch64 +uci +iw +modemmanager
-  PKGARCH:=aarch64
 endef
 
 define Package/ufi-lcd/description
