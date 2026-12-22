@@ -1,0 +1,295 @@
+diff --git a/src/config.h b/src/config.h
+index 24bc615..4c7e713 100644
+--- a/src/config.h
++++ b/src/config.h
+@@ -167,6 +167,7 @@ struct imsd_config {
+ 	unsigned store_keep_messages, store_keep_days, store_keep_bytes;
+ 	char carriers_db[128];
+ 	unsigned ims_mux_id, mms_mux_id;
++	char external_ifname[16];
+ 	struct imsmodem_cfg modem;
+ 	struct reg_cfg reg;
+ };
+diff --git a/src/config_ini.c b/src/config_ini.c
+index 146c072..a30aa25 100644
+--- a/src/config_ini.c
++++ b/src/config_ini.c
+@@ -208,6 +208,8 @@ static int apply_modem(struct imsd_config *c, const char *key, const char *val,
+ 
+ 	if (!strcmp(key, "device") || !strcmp(key, "modem"))
+ 		return set_str(m->modem_pin, sizeof(m->modem_pin), val, key, lineno, err, n);
++	if (!strcmp(key, "aka_aid"))
++		return set_str(m->aka_aid, sizeof(m->aka_aid), val, key, lineno, err, n);
+ 	if (!strcmp(key, "apn"))
+ 		return set_str(m->apn, sizeof(m->apn), val, key, lineno, err, n);
+ 	if (!strcmp(key, "ip_type"))
+@@ -218,6 +220,8 @@ static int apply_modem(struct imsd_config *c, const char *key, const char *val,
+ 		return parse_uint(&c->ims_mux_id, val, 1, key, lineno, err, n);
+ 	if (!strcmp(key, "mms_mux_id"))
+ 		return parse_uint(&c->mms_mux_id, val, 1, key, lineno, err, n);
++	if (!strcmp(key, "external_ifname"))
++		return set_str(c->external_ifname, sizeof(c->external_ifname), val, key, lineno, err, n);
+ 	if (!strcmp(key, "route_table"))
+ 		return parse_uint(&m->route_table, val, 1, key, lineno, err, n);
+ 	if (!strcmp(key, "mms_route_table"))
+diff --git a/src/daemon.c b/src/daemon.c
+index c6da3b4..228cfc1 100644
+--- a/src/daemon.c
++++ b/src/daemon.c
+@@ -4,6 +4,8 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <strings.h>
++#include <sys/stat.h>
++#include <time.h>
+ #include "daemon.h"
+ #include "carrier.h"
+ #include "gm/xfrm.h"
+@@ -206,11 +208,37 @@ static struct sip_endpoint *reg_open_ep(void *ctx, const struct sip_ep_cfg *cfg)
+ 	return sip_ep_open(cfg);
+ }
+ 
++/*
++ * Registration state for the outside world (LuCI, the LCD, scripts): one small JSON file,
++ * rewritten atomically on every change. "updated" lets a reader tell a stale file from a live one.
++ */
++static void status_write(bool registered)
++{
++	static bool last, have_last;
++	static time_t since;
++	time_t now = time(NULL);
++	FILE *f;
++
++	if (!have_last || registered != last) {
++		since = now;
++		last = registered;
++		have_last = true;
++	}
++	mkdir("/var/run/imsd", 0755);
++	f = fopen("/var/run/imsd/status.json.tmp", "w");
++	if (!f)
++		return;
++	fprintf(f, "{\"registered\":%s,\"since\":%ld,\"updated\":%ld}\n", registered ? "true" : "false", (long)since, (long)now);
++	fclose(f);
++	rename("/var/run/imsd/status.json.tmp", "/var/run/imsd/status.json");
++}
++
+ static void reg_hook(void *arg, enum reg_event ev, const char *reason)
+ {
+ 	(void)arg;
+ 	LOGI("registration %s (%s)", ev == REG_EV_DOWN ? "down" : ev == REG_EV_UP ? "up" : "replaced",
+ 	     reason ? reason : "");
++	status_write(ev != REG_EV_DOWN);
+ 	if (P.on_reg_event)
+ 		P.on_reg_event(ev, reason);
+ }
+@@ -873,6 +901,7 @@ int daemon_init(const struct imsd_config *cfg, int level_override, const struct
+ 	D.level_override = level_override;
+ 	P = *ops;
+ 	load_carriers();
++	status_write(false);
+ 	memset(&co, 0, sizeof(co));
+ 	co.on_binding = lan_binding_notify;
+ 	co.lan_message_gate = lan_message_gate;
+diff --git a/src/modem/imsmodem.c b/src/modem/imsmodem.c
+index b03f4b8..fa962ec 100644
+--- a/src/modem/imsmodem.c
++++ b/src/modem/imsmodem.c
+@@ -649,7 +649,7 @@ static void cj_begin(struct imsmodem *m)
+ 	memset(&rq, 0, sizeof(rq));
+ 	rq.op = UQ_CHAN_OPEN;
+ 	snprintf(rq.obj, sizeof(rq.obj), "%s", m->mpath);
+-	snprintf(rq.str, sizeof(rq.str), "%s", ISIM_AID_DEFAULT);
++	snprintf(rq.str, sizeof(rq.str), "%s", m->cfg.aka_aid[0] ? m->cfg.aka_aid : ISIM_AID_DEFAULT);
+ 	call(m, &rq, t_or(m->cfg.call_timeout_ms, 15000), PK_CJ, cj_open_cb, NULL);
+ }
+ 
+diff --git a/src/modem/imsmodem.h b/src/modem/imsmodem.h
+index b4677c5..76fa618 100644
+--- a/src/modem/imsmodem.h
++++ b/src/modem/imsmodem.h
+@@ -69,6 +69,7 @@ struct imsmodem_cfg {
+ 	int n_static;
+ 	bool manage_modem;	/* enable a disabled modem (bench use) */
+ 	char modem_pin[96];	/* device path or object path to pin; "" = the only modem */
++	char aka_aid[34];	/* application used for AKA: "" = ISIM (A0000000871004); A0000000871002 for a USIM-only card */
+ 	char o_impi[128], o_impu[160], o_domain[96];	/* overrides, "" = read the ISIM */
+ 	unsigned route_table;
+ 	unsigned rule_pref;
+diff --git a/src/modem/qmi_backend.c b/src/modem/qmi_backend.c
+index dee6cdd..d45e396 100644
+--- a/src/modem/qmi_backend.c
++++ b/src/modem/qmi_backend.c
+@@ -3,6 +3,7 @@
+ #include <dirent.h>
+ #include <errno.h>
+ #include <fcntl.h>
++#include <ifaddrs.h>
+ #include <limits.h>
+ #include <net/if.h>
+ #include <netinet/in.h>
+@@ -78,6 +79,7 @@ struct qmodem {
+ 
+ struct qbearer {
+ 	bool used;
++	bool external;	/* adopted interface, no WDS call (see external_refresh) */
+ 	unsigned id;
+ 	char path[UQ_PATH];
+ 	char modem_path[UQ_PATH];
+@@ -2247,6 +2249,57 @@ static struct qbearer *bearer_alloc(void)
+ 	return NULL;
+ }
+ 
++/*
++ * External bearer: the IMS PDN is brought up by someone else (ModemManager on a
++ * bam-dmux modem, which has no QMAP). We only adopt the interface it created:
++ * the IPv4 address, prefix and MTU are read from the kernel. The P-CSCF list
++ * comes from the static configuration.
++ */
++static bool external_refresh(struct qbearer *b)
++{
++	struct ifaddrs *ifa, *p;
++	struct ifreq ifr;
++	bool found = false;
++	int fd;
++
++	memset(&b->ip4, 0, sizeof(b->ip4));
++	memset(&b->ip6, 0, sizeof(b->ip6));
++	b->n_pcscf = 0;
++	b->connected = false;
++	snprintf(b->status, sizeof(b->status), "disconnected");
++	if (getifaddrs(&ifa) < 0)
++		return false;
++	for (p = ifa; p; p = p->ifa_next) {
++		const struct sockaddr_in *sin, *nm;
++
++		if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET || strcmp(p->ifa_name, b->ifname))
++			continue;
++		sin = (const struct sockaddr_in *)p->ifa_addr;
++		nm = (const struct sockaddr_in *)p->ifa_netmask;
++		if (!inet_ntop(AF_INET, &sin->sin_addr, b->ip4.address, sizeof(b->ip4.address)))
++			continue;
++		b->ip4.prefix = nm ? __builtin_popcount(ntohl(nm->sin_addr.s_addr)) : 32;
++		found = true;
++		break;
++	}
++	freeifaddrs(ifa);
++	if (!found)
++		return false;
++	b->ip4.present = true;
++	b->ip4.mtu = 1500;
++	fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
++	if (fd >= 0) {
++		memset(&ifr, 0, sizeof(ifr));
++		snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%s", b->ifname);
++		if (ioctl(fd, SIOCGIFMTU, &ifr) == 0 && ifr.ifr_mtu > 0)
++			b->ip4.mtu = ifr.ifr_mtu;
++		close(fd);
++	}
++	b->connected = true;
++	snprintf(b->status, sizeof(b->status), "connected");
++	return true;
++}
++
+ static void on_wds_pkt_status(QmiClientWds *client, QmiIndicationWdsPacketServiceStatusOutput *out, gpointer user_data)
+ {
+ 	struct qbearer *b = user_data;
+@@ -3235,6 +3288,10 @@ static void *qmi_call(void *ctx_unused, const struct uq_req *rq, uq_cb cb, void
+ 		str_copy(b->ip_type, rq->str2[0] ? rq->str2 : "ipv6", sizeof(b->ip_type));
+ 		b->profile_id = rq->num;
+ 		b->mux_id = !strcasecmp(b->apn, "ims") ? Q.cfg.ims_mux_id : Q.cfg.mms_mux_id;
++		if (Q.cfg.external_ifname[0] && !strcasecmp(b->apn, "ims")) {
++			b->external = true;
++			snprintf(b->ifname, sizeof(b->ifname), "%s", Q.cfg.external_ifname);
++		}
+ 		snprintf(q->res->path, sizeof(q->res->path), "%s", b->path);
+ 		qreq_defer(qreq_ref(q));
+ 		return q;
+@@ -3245,6 +3302,13 @@ static void *qmi_call(void *ctx_unused, const struct uq_req *rq, uq_cb cb, void
+ 			qreq_defer_fail(qreq_ref(q), UQ_E_GONE, "bearer not found");
+ 			return q;
+ 		}
++		if (b->external) {
++			if (external_refresh(b))
++				qreq_defer(qreq_ref(q));
++			else
++				qreq_defer_fail(qreq_ref(q), UQ_E_FAILED, "external bearer interface has no IPv4 address");
++			return q;
++		}
+ 		m = modem_find(b->modem_path, true);
+ 		if (!m) {
+ 			qreq_defer_fail(qreq_ref(q), UQ_E_FAILED, "too many modems");
+@@ -3261,6 +3325,8 @@ static void *qmi_call(void *ctx_unused, const struct uq_req *rq, uq_cb cb, void
+ 			qreq_defer_fail(qreq_ref(q), UQ_E_GONE, "bearer not found");
+ 			return q;
+ 		}
++		if (b->external)
++			(void)external_refresh(b);
+ 		q->res->connected = b->connected;
+ 		snprintf(q->res->status, sizeof(q->res->status), "%s", b->status);
+ 		snprintf(q->res->ifname, sizeof(q->res->ifname), "%s", b->ifname);
+@@ -3279,6 +3345,12 @@ static void *qmi_call(void *ctx_unused, const struct uq_req *rq, uq_cb cb, void
+ 			qreq_defer_fail(qreq_ref(q), UQ_E_GONE, "bearer not found");
+ 			return q;
+ 		}
++		if (b->external) {
++			b->connected = false;
++			snprintf(b->status, sizeof(b->status), "disconnected");
++			qreq_defer(qreq_ref(q));
++			return q;
++		}
+ 		q->br = b;
+ 		q->mod = modem_find(b->modem_path, false);
+ 		snprintf(b->status, sizeof(b->status), "disconnecting");
+@@ -3291,6 +3363,11 @@ static void *qmi_call(void *ctx_unused, const struct uq_req *rq, uq_cb cb, void
+ 			qreq_defer_fail(qreq_ref(q), UQ_E_GONE, "bearer not found");
+ 			return q;
+ 		}
++		if (b->external) {
++			b->used = false;
++			qreq_defer(qreq_ref(q));
++			return q;
++		}
+ 		q->br = b;
+ 		q->mod = modem_find(b->modem_path, false);
+ 		q->delete_after_disc = true;
+@@ -3331,6 +3408,7 @@ static void apply_cfg(const struct qmi_backend_cfg *cfg)
+ {
+ 	Q.cfg.ims_mux_id = (cfg && cfg->ims_mux_id) ? cfg->ims_mux_id : 2;
+ 	Q.cfg.mms_mux_id = (cfg && cfg->mms_mux_id) ? cfg->mms_mux_id : 3;
++	snprintf(Q.cfg.external_ifname, sizeof(Q.cfg.external_ifname), "%s", cfg ? cfg->external_ifname : "");
+ }
+ 
+ static gboolean start_idle_cb(gpointer user_data)
+diff --git a/src/modem/qmi_backend.h b/src/modem/qmi_backend.h
+index 4489ef4..9efbd3e 100644
+--- a/src/modem/qmi_backend.h
++++ b/src/modem/qmi_backend.h
+@@ -7,6 +7,7 @@
+ struct qmi_backend_cfg {
+ 	unsigned ims_mux_id;
+ 	unsigned mms_mux_id;
++	char external_ifname[16];	/* "" = open the IMS PDN ourselves; else adopt this interface (the PDN is brought up elsewhere, e.g. ModemManager on bam-dmux) */
+ };
+ 
+ void qmi_be_init(struct imsmodem **target, const struct qmi_backend_cfg *cfg);
+diff --git a/src/platform/linux_main.c b/src/platform/linux_main.c
+index c6e4c62..0542e62 100644
+--- a/src/platform/linux_main.c
++++ b/src/platform/linux_main.c
+@@ -56,6 +56,7 @@ static void on_cfg_reloaded(const struct imsd_config *cfg)
+ 		.ims_mux_id = cfg->ims_mux_id,
+ 		.mms_mux_id = cfg->mms_mux_id,
+ 	};
++	snprintf(qc.external_ifname, sizeof(qc.external_ifname), "%s", cfg->external_ifname);
+ 
+ 	ensure_dirs(cfg);
+ 	qmi_be_set_cfg(&qc);
+@@ -154,6 +155,7 @@ int main(int argc, char **argv)
+ 	d = daemon_state();
+ 	qc.ims_mux_id = cfg.ims_mux_id;
+ 	qc.mms_mux_id = cfg.mms_mux_id;
++	snprintf(qc.external_ifname, sizeof(qc.external_ifname), "%s", cfg.external_ifname);
+ 	qmi_be_init(&d->modem, &qc);
+ 
+ 	g_unix_signal_add(SIGHUP, on_sighup, NULL);

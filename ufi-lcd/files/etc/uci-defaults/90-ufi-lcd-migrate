@@ -1,0 +1,13 @@
+#!/bin/sh
+# kstick-lcd -> ufi-lcd: keep the settings, drop the old service, binary and splash.
+[ -f /etc/config/kstick-lcd ] && [ ! -f /etc/config/ufi-lcd ] && mv /etc/config/kstick-lcd /etc/config/ufi-lcd
+[ -f /etc/kstick-lcd.conf ] && [ ! -f /etc/ufi-lcd.conf ] && mv /etc/kstick-lcd.conf /etc/ufi-lcd.conf
+[ -f /etc/config/ufi-lcd ] && sed -i 's/kstick-lcd/ufi-lcd/g' /etc/config/ufi-lcd
+for s in kstick-lcd kstick-logo; do
+	[ -x /etc/init.d/$s ] && { /etc/init.d/$s stop >/dev/null 2>&1; /etc/init.d/$s disable >/dev/null 2>&1; rm -f /etc/init.d/$s; }
+done
+rm -f /usr/sbin/kstick-lcd /usr/sbin/kstick-lcd-uninstall /lib/preinit/02_kstick_splash /lib/upgrade/keep.d/kstick-lcd
+rm -rf /usr/share/doc/kstick-lcd /www/luci-static/resources/view/kstick-lcd.js /usr/share/luci/menu.d/kstick-lcd.json /usr/share/rpcd/acl.d/kstick-lcd.json
+/etc/init.d/ufi-lcd-logo enable >/dev/null 2>&1
+/etc/init.d/ufi-lcd enable >/dev/null 2>&1
+exit 0

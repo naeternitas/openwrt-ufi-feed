@@ -1,0 +1,49 @@
+#!/bin/sh
+# imsd-bearer: keeps an IPv4 "ims" bearer connected through ModemManager and gives its
+# interface the address, for imsd in external_ifname mode (bam-dmux modems have no QMAP).
+IF=$(uci -q get imsd.modem.external_ifname)
+APN=$(uci -q get imsd.modem.apn); [ -n "$APN" ] || APN=ims
+log() { logger -t imsd-bearer "$*"; }
+kv() { sed -n "s/^$1 *: *//p"; }
+[ -n "$IF" ] || { log "imsd.modem.external_ifname is not set, nothing to do"; exit 0; }
+
+find_bearer() {
+	local b
+	for b in $(mmcli -m any -K 2>/dev/null | grep -o '/org/freedesktop/ModemManager1/Bearer/[0-9]*'); do
+		[ "$(mmcli -b "$b" -K 2>/dev/null | kv bearer.properties.apn)" = "$APN" ] && { echo "$b"; return; }
+	done
+}
+
+while :; do
+	st=$(mmcli -m any -K 2>/dev/null | kv modem.generic.state)
+	case "$st" in registered|connected) ;; *) sleep 10; continue ;; esac
+	b=$(find_bearer)
+	if [ -z "$b" ]; then
+		b=$(timeout 30 mmcli -m any --create-bearer="apn=$APN,ip-type=ipv4" 2>/dev/null | grep -o '/org/freedesktop/ModemManager1/Bearer/[0-9]*' | head -n1)
+		[ -n "$b" ] && log "created $b"
+	fi
+	if [ -n "$b" ]; then
+		bk=$(mmcli -b "$b" -K 2>/dev/null)
+		if [ "$(echo "$bk" | kv bearer.status.connected)" != yes ]; then
+			if timeout 60 mmcli -b "$b" --connect >/dev/null 2>&1; then log "connected $b"; else log "connect failed for $b"; fi
+			bk=$(mmcli -b "$b" -K 2>/dev/null)
+		fi
+		if [ "$(echo "$bk" | kv bearer.status.connected)" = yes ]; then
+			bif=$(echo "$bk" | kv bearer.status.interface)
+			ip4=$(echo "$bk" | kv bearer.ipv4-config.address)
+			pf=$(echo "$bk" | kv bearer.ipv4-config.prefix)
+			if [ "$bif" != "$IF" ]; then
+				log "bearer $b is on '$bif', want $IF: recreating"
+				timeout 30 mmcli -b "$b" --disconnect >/dev/null 2>&1
+				mmcli -m any --delete-bearer="$b" >/dev/null 2>&1
+			elif [ -n "$ip4" ] && [ "$ip4" != "--" ]; then
+				ip link set "$IF" up 2>/dev/null
+				if ! ip -4 addr show dev "$IF" 2>/dev/null | grep -q "inet $ip4/"; then
+					ip -4 addr flush dev "$IF" 2>/dev/null
+					ip addr add "$ip4/${pf:-32}" dev "$IF" && log "$IF = $ip4/$pf"
+				fi
+			fi
+		fi
+	fi
+	sleep 10
+done

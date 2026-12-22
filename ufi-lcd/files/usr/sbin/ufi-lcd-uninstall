@@ -1,0 +1,16 @@
+#!/bin/sh
+# Remove ufi-lcd and bring the stock screen services back.
+R="$UFI_LCD_ROOT"
+[ -x "$R/etc/init.d/ufi-lcd" ] && { "$R/etc/init.d/ufi-lcd" disable; "$R/etc/init.d/ufi-lcd" stop; } >/dev/null 2>&1
+[ -x "$R/etc/init.d/ufi-lcd-logo" ] && "$R/etc/init.d/ufi-lcd-logo" disable >/dev/null 2>&1
+sleep 1
+for s in lcd-logo lcd-control lcd-dashboard pwrkey-monitor; do
+	[ -x "$R/etc/init.d/$s" ] && { "$R/etc/init.d/$s" enable; "$R/etc/init.d/$s" restart; } >/dev/null 2>&1
+done
+rm -f "$R/usr/sbin/ufi-lcd" "$R/etc/init.d/ufi-lcd" "$R/etc/init.d/ufi-lcd-logo" "$R/etc/config/ufi-lcd" "$R/lib/upgrade/keep.d/ufi-lcd" \
+	"$R/www/luci-static/resources/view/ufi-lcd.js" "$R/usr/share/luci/menu.d/ufi-lcd.json" "$R/usr/share/rpcd/acl.d/ufi-lcd.json"
+rm -rf "$R/usr/share/doc/ufi-lcd"
+rm -f "$R"/tmp/luci-indexcache*
+"$R/etc/init.d/rpcd" reload >/dev/null 2>&1
+rm -f "$R/usr/sbin/ufi-lcd-uninstall"
+echo "ufi-lcd удалён, штатный экран возвращён."

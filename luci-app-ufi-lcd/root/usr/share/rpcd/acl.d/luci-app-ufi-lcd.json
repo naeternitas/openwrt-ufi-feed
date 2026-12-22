@@ -1,0 +1,7 @@
+{
+	"ufi-lcd": {
+		"description": "UFI LCD settings",
+		"read": { "uci": [ "ufi-lcd" ] },
+		"write": { "uci": [ "ufi-lcd" ] }
+	}
+}

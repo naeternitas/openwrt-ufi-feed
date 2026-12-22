@@ -1,0 +1,7 @@
+This feed contains several projects, each under its own licence (see the directories):
+
+  imsd/             GPL-3.0-or-later   (imsd/upstream/NOTICE, imsd/UPSTREAM.md)
+  ufi-lcd/          MIT                (ufi-lcd/src/LICENSE.kstick-router, kstick-router by caseypaite)
+  luci-app-ufi-lcd/ MIT
+
+The Makefiles, init scripts and documentation written for this feed are MIT unless a file says otherwise.

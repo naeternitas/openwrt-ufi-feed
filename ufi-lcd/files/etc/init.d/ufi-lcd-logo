@@ -1,0 +1,10 @@
+#!/bin/sh /etc/rc.common
+# UFI boot animation, in place of the stock lcd-logo. Runs in the background until ufi-lcd (S97) starts.
+START=00
+
+start() {
+	[ -c /dev/fb0 ] && [ -x /usr/sbin/ufi-lcd ] || return 0
+	[ "$(uci -q get ufi-lcd.main.enabled)" = 0 ] && return 0
+	rm -f /tmp/ufi-lcd.up
+	/usr/sbin/ufi-lcd --boot </dev/null >/dev/null 2>&1 &
+}
