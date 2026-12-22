@@ -24,11 +24,14 @@ uci set imsd.modem.impu="sip:$imsi@$dom"
 uci set imsd.modem.aka_aid='A0000000871002'
 uci set imsd.general.enabled=1
 uci commit imsd
+# the bearer helper only runs while imsd is enabled, so (re)start it too
+/etc/init.d/imsd-bearer enable >/dev/null 2>&1
+/etc/init.d/imsd-bearer restart >/dev/null 2>&1
 /etc/init.d/imsd restart >/dev/null 2>&1
 
 # the real public identity: the first P-Associated-URI the network returns
 n=0
-while [ $n -lt 40 ]; do
+while [ $n -lt 80 ]; do
 	sleep 3; n=$((n+1))
 	pau=$(logread | grep 'imsd\[' | grep -o 'P-Associated-URI sip:[^ ,]*' | tail -n1 | cut -d' ' -f2)
 	[ -n "$pau" ] && break

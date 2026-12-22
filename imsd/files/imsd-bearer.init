@@ -12,3 +12,8 @@ start_service() {
 	procd_set_param respawn
 	procd_close_instance
 }
+
+service_triggers() {
+	# imsd-sim-setup (or LuCI) switches imsd on: start the helper then, not only at the next boot
+	procd_add_reload_trigger imsd
+}
