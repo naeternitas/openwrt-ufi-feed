@@ -25,9 +25,9 @@ Add the feed to `feeds.conf.default` (or `feeds.conf`) and install what you need
 or, for a local checkout, `src-link ufi /path/to/openwrt-ufi-feed`. Then `make menuconfig` (Utilities, Network) and
 `make package/ufi-lcd/compile`.
 
-`ufi-lcd` is built with the feed's Go (`golang-package.mk`, Go 1.24 or newer: the feed's `golang` 1.26 is fine). On an
-arm64 build host OpenWrt cannot bootstrap Go by itself; point `CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT` at an installed
-Go for the first stage.
+`ufi-lcd` is a static Go binary. The package installs the one in `ufi-lcd/prebuilt` (checked against its checksum), so
+the image build needs no Go. After a change in `ufi-lcd/src` run `sh ufi-lcd/build-prebuilt.sh` (Go 1.24 or newer on your
+machine) and commit the new binary with its `SHA256SUMS`.
 
 Do not put `lcd-dashboard`, `lcd-control` or `pwrkey-monitor` in the same image as `ufi-lcd`: they draw on the same
 panel. (`ufi-lcd`'s init script switches them off if they are there.)

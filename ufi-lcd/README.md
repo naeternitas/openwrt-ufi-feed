@@ -35,12 +35,11 @@ paging. A single press waits 320 ms for a possible second one, so paging forward
 
 ## Layout
 
-* `src/` Go sources (go 1.24, `rsc.io/qr` vendored under `third_party`). Build for the device:
-  `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ufi-lcd .`
+* `src/` Go sources (go 1.24, `rsc.io/qr` vendored under `third_party`). Build for the device: `sh build-prebuilt.sh` (Go 1.24+).
 * `overlay/` files for the root of the image or the router: init scripts (`ufi-lcd`, `ufi-lcd-logo`), the early splash
   (`lib/preinit/02_ufi_lcd_splash`), UCI defaults, the LuCI page (*System, UFI LCD*) with its ACL, the migration script.
 
-Not wired into the image build yet: install the built binary as `/usr/sbin/ufi-lcd` and enable `ufi-lcd` and `ufi-lcd-logo`.
+The OpenWrt package (this directory) installs `prebuilt/ufi-lcd-aarch64`, checked against `prebuilt/SHA256SUMS`; `sh build-prebuilt.sh` rebuilds it from `src/`. The init scripts `ufi-lcd` and `ufi-lcd-logo` are enabled by the package.
 
 ## What it shows besides the dashboards
 
