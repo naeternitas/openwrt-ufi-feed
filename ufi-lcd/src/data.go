@@ -34,6 +34,7 @@ type lteCell struct {
 }
 
 type lcdCellState struct {
+	Tech       string // access technology of the modem (to say "on 3G" instead of "no service")
 	Have       bool
 	Serving    lteCell
 	Neighbours int
@@ -481,8 +482,9 @@ func collect(page int) lcdData {
 	modemMu.Lock()
 	m := modemCur
 	modemMu.Unlock()
-	d := lcdData{VoLTE: readVoLTE(), IMS: imsState(), Present: m.present, Operator: m.operator, Tech: m.tech, State: m.state, Registration: m.reg, Signal: m.signal,
+	d := lcdData{VoLTE: readVoLTE() && !offLTE(m.tech), IMS: imsState(), Present: m.present, Operator: m.operator, Tech: m.tech, State: m.state, Registration: m.reg, Signal: m.signal,
 		RSRP: m.rsrp, RSRQ: m.rsrq, SNR: m.snr, Cell: m.cell, Clients: -1, Now: time.Now()}
+	d.Cell.Tech = d.Tech
 	d.Uplink = defaultRoute(readTrim("/proc/net/route"))
 	if d.Uplink != "" {
 		d.DownBps, d.UpBps = rates(d.Uplink)

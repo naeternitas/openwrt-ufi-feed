@@ -20,6 +20,7 @@ type callState struct {
 	State  string `json:"state"`
 	Number string `json:"number"`
 	Since  int64  `json:"since"`
+	Via    string `json:"-"` // "volte" (through imsd) or "cs" (the mobile network, after a fall back to 3G)
 }
 
 func (c callState) ringing() bool { return c.State == "ringing-in" || c.State == "waiting" }
@@ -33,6 +34,10 @@ func readCall(now time.Time) callState {
 		var c callState
 		b, _ := os.ReadFile(p)
 		if json.Unmarshal(b, &c) == nil && c.State != "" {
+			c.Via = "cs"
+			if p == imsCallFile {
+				c.Via = "volte"
+			}
 			return c
 		}
 	}
@@ -57,6 +62,14 @@ func renderCall(d callState, now time.Time, w, h int) *image.RGBA {
 	num := firstNonEmpty(d.Number, "Unknown")
 	f := fitText(num, w-6, fontBig, fontMed, fontSmall)
 	c.textC(f, w/2, 68, num, colFG)
+	via, vcol := "VoLTE", colGood
+	if d.Via == "cs" {
+		via, vcol = "mobile network", colWarn
+		if t := shortTech(currentTech()); t != "" {
+			via = "mobile network " + t
+		}
+	}
+	c.textC(fontSmall, w/2, 84, via, vcol)
 	if d.State == "active" {
 		s := int(max(now.Unix()-d.Since, 0))
 		c.textC(fontBig, w/2, 104, fmt.Sprintf("%d:%02d", s/60, s%60), colDim)

@@ -11,12 +11,26 @@ import (
 
 const lcdPhonePage = 8
 
-// imsState: "registered" (imsd up and registered on IMS), "searching" (imsd up, not registered yet) or "off".
+// offLTE: the modem is on 3G or 2G. IMS stays registered over the data session, but a call then goes the circuit-switched
+// way (the network pulls the phone down to 3G for it) and nothing on the panel may claim VoLTE.
+func offLTE(tech string) bool { return tech != "" && shortTech(tech) != "4G" }
+
+func currentTech() string {
+	modemMu.Lock()
+	defer modemMu.Unlock()
+	return modemCur.tech
+}
+
+// imsState: "registered" (imsd up, registered on IMS, modem on LTE), "fallback" (registered but the modem is on 3G or 2G),
+// "searching" (imsd up, not registered yet) or "off".
 func imsState() string {
 	switch {
 	case !imsdRunning():
 		return "off"
 	case readVoLTE():
+		if offLTE(currentTech()) {
+			return "fallback"
+		}
 		return "registered"
 	}
 	return "searching"
@@ -84,6 +98,8 @@ func (c canvas) phonePage(d lcdData, w int) {
 		col, word = colWarn, "Registering..."
 	case "off":
 		col, word = colDim, "Off"
+	case "fallback":
+		col, word = colWarn, "On "+shortTech(d.Tech)+": CS calls"
 	}
 	c.card(2, 19, w-4, 40, col)
 	c.text(fontBig, 8, 42, "VoLTE", colWhite)

@@ -700,6 +700,9 @@ func (c canvas) cellPage(s lcdCellState, w int) {
 		c.textR(fontSmall, w-7, 16, "B"+strconv.Itoa(b), colWhiteDim)
 	}
 	id := "No cell"
+	if t := shortTech(s.Tech); !s.Have && offLTE(s.Tech) && t != "" {
+		id = "On " + t // an LTE cell is only reported while the modem is on LTE
+	}
 	if s.Have && sv.CI >= 0 {
 		id = fmt.Sprintf("eNB %d-%d", sv.CI>>8, sv.CI&0xFF) // LTE ECI = 20-bit eNodeB ID + 8-bit sector
 	}
@@ -712,7 +715,11 @@ func (c canvas) cellPage(s lcdCellState, w int) {
 	c.card(2, 42, w-4, 38, pcol)
 	c.icon("location-dot/14", 6, 46, colWhite)
 	if !s.Have {
-		c.text(fontMed, 22, 58, "No service", colWhite)
+		msg := "No service"
+		if offLTE(s.Tech) {
+			msg = "No LTE cell"
+		}
+		c.text(fontMed, 22, 58, msg, colWhite)
 	} else {
 		freq := "-- MHz"
 		if _, mhz := lteBand(sv.EARFCN); mhz > 0 {

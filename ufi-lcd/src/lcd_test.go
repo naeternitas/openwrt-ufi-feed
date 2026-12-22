@@ -84,7 +84,7 @@ func TestCall(t *testing.T) {
 	if dir := os.Getenv("LCD_PREVIEW_DIR"); dir != "" {
 		for i, s := range []string{"ringing-in", "active", "waiting", "dialing"} {
 			f, _ := os.Create(filepath.Join(dir, fmt.Sprintf("call-%d.png", i)))
-			png.Encode(f, renderCall(callState{s, "+12025550143", now.Unix() - 83}, now, 128, 128))
+			png.Encode(f, renderCall(callState{State: s, Number: "+12025550143", Since: now.Unix() - 83, Via: [2]string{"volte", "cs"}[len(s)%2]}, now, 128, 128))
 			f.Close()
 		}
 	}
