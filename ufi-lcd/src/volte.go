@@ -43,15 +43,37 @@ func imsdRunning() bool {
 	return false
 }
 
-// readVoLTE reports whether the line is registered on IMS right now.
+// The modem's own IMS stack (imsdcm and the modem's firmware) does not write a file; ask the modem. One query is a
+// process, so the answer is kept for a while.
+var (
+	modemIMSAt time.Time
+	modemIMSOk bool
+)
+
+func modemIMSRegistered() bool {
+	if time.Since(modemIMSAt) < 15*time.Second {
+		return modemIMSOk
+	}
+	modemIMSAt = time.Now()
+	modemIMSOk = false
+	dev, _ := filepath.Glob("/dev/wwan*qmi*")
+	if len(dev) == 0 {
+		return false
+	}
+	out := run(4*time.Second, "qmicli", "-p", "-d", dev[0], "--imsa-get-ims-registration-status")
+	modemIMSOk = strings.Contains(out, "Status: 'registered'")
+	return modemIMSOk
+}
+
+// readVoLTE reports whether the line is registered on IMS right now, through imsd or through the modem's own stack.
 func readVoLTE() bool {
-	b, err := os.ReadFile(imsStatusFile)
-	if err != nil {
-		return false
+	if imsdRunning() {
+		b, err := os.ReadFile(imsStatusFile)
+		if err != nil {
+			return false
+		}
+		var s imsStatus
+		return json.Unmarshal(b, &s) == nil && s.Registered
 	}
-	var s imsStatus
-	if json.Unmarshal(b, &s) != nil || !s.Registered {
-		return false
-	}
-	return imsdRunning()
+	return modemIMSRegistered()
 }

@@ -25,7 +25,7 @@ func currentTech() string {
 // "searching" (imsd up, not registered yet) or "off".
 func imsState() string {
 	switch {
-	case !imsdRunning():
+	case !imsdRunning() && !modemIMSRegistered():
 		return "off"
 	case readVoLTE():
 		if offLTE(currentTech()) {
